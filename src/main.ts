@@ -1,5 +1,6 @@
 import './style.css';
 import { IdleArrivals } from './idle-arrivals';
+import { drawScenery } from './scenery';
 import { counterRadius, predatorColor, predatorLimit, Tank, tribes, windupDuration } from './simulation';
 import type { Fish, Predator } from './simulation';
 
@@ -167,6 +168,7 @@ const step = 1 / 60;
 function draw() {
   context.setTransform(scale, 0, 0, scale, 0, 0);
   context.clearRect(0, 0, tank.width, tank.height);
+  drawScenery(context, tank.width, tank.height);
   drawWater(context);
   for (const predator of tank.predators) drawCounter(context, predator);
   for (const fish of tank.fish) drawFish(context, fish);
