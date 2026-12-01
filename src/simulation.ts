@@ -11,11 +11,13 @@ export const defenseSize = 9;
 export const predatorLimit = 5;
 
 type Body = { x: number; y: number; vx: number; vy: number; angle: number };
+type Swimmer = Body & { entering: boolean };
+type Side = 'left' | 'right';
 
-export type Fish = Body & {
+export type Fish = Swimmer & {
   tribe: number; speed: number; cooldown: number; countering: boolean; scoutPhase?: number;
 };
-export type Predator = Body & { health: number; cooldown: number; surrounded: boolean };
+export type Predator = Swimmer & { health: number; cooldown: number; surrounded: boolean };
 export type Pixel = Body & { life: number; size: number; color: string };
 
 type Point = Pick<Body, 'x' | 'y'>;
@@ -37,6 +39,7 @@ export class Tank {
   private readonly random: () => number;
   private predatorsSelected = 0;
   private nextClash = 0;
+  private readonly retreatSides = tribes.map<Side | undefined>(() => undefined);
 
   constructor(width: number, height: number, random = Math.random) {
     this.width = width;
@@ -52,7 +55,8 @@ export class Tank {
 
   resize(width: number, height: number) {
     for (const body of [...this.fish, ...this.predators, ...this.pixels]) {
-      body.x *= width / this.width;
+      if (body.x > this.width) body.x += width - this.width;
+      else if (body.x >= 0) body.x *= width / this.width;
       body.y *= height / this.height;
     }
     this.width = width;
@@ -62,6 +66,7 @@ export class Tank {
   setTribe(tribe: number, enabled: boolean) {
     if (this.enabled[tribe] === undefined || this.enabled[tribe] === enabled) return;
     this.enabled[tribe] = enabled;
+    this.retreatSides[tribe] = undefined;
     if (enabled) this.spawnSchool(tribe);
     else this.fish = this.fish.filter(fish => fish.tribe !== tribe);
   }
@@ -85,6 +90,7 @@ export class Tank {
     this.elapsed = 0;
     this.losses = 0;
     this.nextClash = 0;
+    this.retreatSides.fill(undefined);
     this.enabled.forEach((enabled, tribe) => {
       if (enabled) this.spawnSchool(tribe);
     });
@@ -93,19 +99,21 @@ export class Tank {
 
   private spawnSchool(tribe: number) {
     const orbit = this.orbit(tribe);
-    const spread = Math.min(this.width, this.height) * 0.12;
-    const heading = Math.atan2(-Math.sin(orbit.phase), Math.cos(orbit.phase));
+    const spread = Math.min(this.height * 0.12, 55);
+    const fromLeft = tribe % 2 === 0;
+    const heading = fromLeft ? 0 : Math.PI;
     for (let i = 0; i < schoolSize; i++) {
-      const angle = this.random() * Math.PI * 2;
-      const radius = Math.sqrt(this.random()) * spread;
+      const gap = 22 + i * 2.7 + this.random() * 18;
+      const offset = (this.random() * 2 - 1) * spread;
       const speed = 42 + this.random() * 18;
       const scout = i >= schoolSize - 5;
       this.fish.push({
-        x: orbit.x + Math.cos(angle) * (scout ? radius + spread : radius),
-        y: orbit.y + Math.sin(angle) * (scout ? radius + spread : radius),
-        vx: Math.cos(heading) * speed,
-        vy: Math.sin(heading) * speed,
+        x: fromLeft ? -gap : this.width + gap,
+        y: orbit.y + offset,
+        vx: fromLeft ? speed : -speed,
+        vy: 0,
         angle: heading,
+        entering: true,
         speed,
         tribe,
         cooldown: 0,
@@ -116,13 +124,14 @@ export class Tank {
   }
 
   private spawnPredator() {
-    const side = this.predators.length % 2;
+    const fromLeft = this.predators.length % 2 === 0;
     const predator = {
-      x: this.width * (side ? 0.87 : 0.13),
+      x: fromLeft ? -36 : this.width + 36,
       y: this.height * (0.25 + 0.5 * this.random()),
-      vx: side ? -55 : 55,
+      vx: fromLeft ? 110 : -110,
       vy: 0,
-      angle: side ? Math.PI : 0,
+      angle: fromLeft ? 0 : Math.PI,
+      entering: true,
       cooldown: 0,
       health: 2.8,
       surrounded: false,
@@ -134,7 +143,6 @@ export class Tank {
   private orbit(tribe: number) {
     const phase = this.elapsed * (tribe % 2 ? -0.23 : 0.21) + 2.45 + tribe * Math.PI / 2;
     return {
-      phase,
       x: this.width * (0.5 + 0.25 * Math.cos(phase)),
       y: this.height * (0.5 + 0.25 * Math.sin(phase)),
     };
@@ -146,8 +154,19 @@ export class Tank {
     const crowd = new Map<Fish, number>();
     const counterTargets = new Map<Fish, Predator>();
     const defeated = new Set<Fish>();
+    const departed = new Set<Fish>();
     for (const fish of this.fish) {
       if (defeated.has(fish)) continue;
+      const retreatSide = this.retreatSides[fish.tribe];
+      if (retreatSide) {
+        this.retreat(fish, retreatSide, dt);
+        if (fish.x < -24 || fish.x > this.width + 24) departed.add(fish);
+        continue;
+      }
+      if (fish.entering) {
+        this.enter(fish, dt);
+        continue;
+      }
       const orbit = orbits[fish.tribe]!;
       let ax = (orbit.x - fish.x) * 0.59;
       let ay = (orbit.y - fish.y) * 0.59;
@@ -166,7 +185,7 @@ export class Tank {
       let rival: Fish | undefined;
       let rivalDistance = Infinity;
       for (const other of this.fish) {
-        if (other === fish || defeated.has(other)) continue;
+        if (other === fish || other.entering || this.retreatSides[other.tribe] || defeated.has(other)) continue;
         const square = distanceSquared(fish, other);
         if (other.tribe === fish.tribe && square < 84 ** 2) {
           nearby++;
@@ -198,6 +217,7 @@ export class Tank {
       let threat: Predator | undefined;
       let threatDistance = 136 ** 2;
       for (const predator of this.predators) {
+        if (predator.entering) continue;
         const square = distanceSquared(fish, predator);
         if (square >= threatDistance) continue;
         threat = predator;
@@ -235,6 +255,10 @@ export class Tank {
 
     const defeatedPredators = new Set<Predator>();
     for (const predator of this.predators) {
+      if (predator.entering) {
+        this.enter(predator, dt);
+        continue;
+      }
       let target: Fish | undefined;
       let bestScore = Infinity;
       let countering = 0;
@@ -242,7 +266,7 @@ export class Tank {
       let closestCatch = 12 ** 2;
       predator.cooldown = Math.max(0, predator.cooldown - dt);
       for (const fish of this.fish) {
-        if (defeated.has(fish)) continue;
+        if (fish.entering || this.retreatSides[fish.tribe] || defeated.has(fish)) continue;
         const square = distanceSquared(predator, fish);
         if (counterTargets.get(fish) === predator && square < 37 ** 2) countering++;
         if (!fish.countering && square < closestCatch) {
@@ -277,7 +301,10 @@ export class Tank {
     }
 
     for (const fish of defeated) this.burst(fish, 12);
-    if (defeated.size) this.fish = this.fish.filter(fish => !defeated.has(fish));
+    if (defeated.size || departed.size) {
+      this.fish = this.fish.filter(fish => !defeated.has(fish) && !departed.has(fish));
+    }
+    this.updateRetreats();
     if (defeatedPredators.size) this.predators = this.predators.filter(predator => !defeatedPredators.has(predator));
     this.losses += defeated.size + defeatedPredators.size;
     for (const pixel of this.pixels) {
@@ -288,6 +315,35 @@ export class Tank {
       pixel.life -= dt;
     }
     this.pixels = this.pixels.filter(pixel => pixel.life > 0);
+  }
+
+  private enter(body: Swimmer, dt: number) {
+    body.x += body.vx * dt;
+    const inset = Math.min(20, this.width / 3);
+    body.entering = body.vx > 0 ? body.x < inset : body.x > this.width - inset;
+  }
+
+  private retreat(fish: Fish, side: Side, dt: number) {
+    const speed = fish.speed * 2.35;
+    const targetVx = side === 'left' ? -speed : speed;
+    fish.vx += (targetVx - fish.vx) * Math.min(1, dt * 7);
+    fish.vy *= Math.max(0, 1 - dt * 4);
+    fish.x += fish.vx * dt;
+    fish.y = Math.max(3, Math.min(this.height - 3, fish.y + fish.vy * dt));
+    fish.angle = Math.atan2(fish.vy, fish.vx);
+    fish.countering = false;
+  }
+
+  private updateRetreats() {
+    this.tribeCounts().forEach((count, tribe) => {
+      if (!this.enabled[tribe] || count >= schoolSize * 0.33) return;
+      if (count === 0) {
+        this.setTribe(tribe, false);
+      } else if (!this.retreatSides[tribe]) {
+        const totalX = this.fish.reduce((total, fish) => fish.tribe === tribe ? total + fish.x : total, 0);
+        this.retreatSides[tribe] = totalX / count < this.width / 2 ? 'left' : 'right';
+      }
+    });
   }
 
   private move(body: Body, ax: number, ay: number, limit: number, dt: number, inset: number) {

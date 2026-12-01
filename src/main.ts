@@ -1,4 +1,5 @@
 import './style.css';
+import { IdleArrivals } from './idle-arrivals';
 import { predatorColor, predatorLimit, Tank, tribes } from './simulation';
 import type { Fish, Predator } from './simulation';
 
@@ -16,7 +17,9 @@ const context = canvasContext;
 const tank = new Tank(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight));
 tank.setTribe(0, true);
 tank.setTribe(1, true);
+const idle = new IdleArrivals(tank);
 
+const controls = element('controls');
 const tribeList = element('tribe-list');
 const predatorSetting = element('predator-setting');
 const pauseButton = element<HTMLButtonElement>('pause');
@@ -54,10 +57,15 @@ function updatePredatorCount() {
   removePredator.disabled = count === 0;
 }
 
-function updateInterface() {
+function updateTribes() {
   tribeButtons.forEach((button, index) => {
-    button.setAttribute('aria-pressed', String(tank.enabled[index]));
+    const pressed = String(tank.enabled[index]);
+    if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
   });
+}
+
+function updateInterface() {
+  updateTribes();
   updatePredatorCount();
   const pauseAction = paused ? 'Resume' : 'Pause';
   pauseButton.dataset.paused = String(paused);
@@ -86,6 +94,12 @@ removePredator.addEventListener('click', () => {
 rivalry.addEventListener('click', () => {
   tank.rivalry = !tank.rivalry;
   updateInterface();
+});
+controls.addEventListener('click', event => {
+  if (event.target instanceof Element && event.target.closest('button')) {
+    idle.stop();
+    controls.classList.remove('idle-cue');
+  }
 });
 
 function resize() {
@@ -168,7 +182,8 @@ function drawPredator(ctx: CanvasRenderingContext2D, predator: Predator) {
   ctx.restore();
 }
 
-let previous = performance.now();
+const startedAt = performance.now();
+let previous = startedAt;
 let lastUpdate = 0;
 let remainder = 0;
 const step = 1 / 60;
@@ -196,11 +211,15 @@ function animate(now: number) {
     }
   }
   previous = now;
+  const idleEvent = idle.advance((now - startedAt) / 1000, !paused);
+  if (idleEvent === 'cue') controls.classList.add('idle-cue');
+  if (idleEvent === 'arrival') updateInterface();
   if (!paused || needsDraw) {
     draw();
     needsDraw = false;
   }
   if (now - lastUpdate > 150 && !paused) {
+    updateTribes();
     updatePredatorCount();
     lastUpdate = now;
   }

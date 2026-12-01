@@ -133,3 +133,40 @@ canvas {
   .controls button { min-width: 1.8rem; }
   .predators button { min-width: 1.4rem; }
 }
+
+.controls.idle-cue {
+  animation: control-ring 1.15s ease-out;
+}
+
+.idle-cue button:not(:disabled) {
+  animation: control-glint 0.75s ease-out backwards;
+  animation-delay: var(--cue-delay, 0s);
+}
+
+.idle-cue .tribe-list button:nth-child(2) { --cue-delay: 50ms; }
+.idle-cue .tribe-list button:nth-child(3) { --cue-delay: 100ms; }
+.idle-cue .tribe-list button:nth-child(4) { --cue-delay: 150ms; }
+.idle-cue .predators button { --cue-delay: 200ms; }
+.idle-cue #rivalry { --cue-delay: 250ms; }
+.idle-cue .transport { --cue-delay: 300ms; }
+
+@keyframes control-ring {
+  from { box-shadow: 0 0 0 0 #83ebce85; }
+  to { box-shadow: 0 0 0 12px #83ebce00; }
+}
+
+@keyframes control-glint {
+  25% {
+    background: #79e4c85c;
+    border-color: #9af4ddad;
+    box-shadow: 0 0 12px #83ebce50;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls.idle-cue {
+    animation: none;
+    outline: 1px solid #83ebce;
+  }
+  .idle-cue button:not(:disabled) { animation: none; }
+}
