@@ -53,6 +53,16 @@ canvas {
 .controls button:focus-visible { outline: 2px solid #85edc3; outline-offset: -2px; }
 .controls button:disabled { color: #75928e; cursor: default; }
 
+#rivalry {
+  border-color: #88beb82c;
+  color: #9fbab4;
+}
+#rivalry[aria-checked="true"] {
+  border-color: #ff746e69;
+  background: #ff746e22;
+  color: #ffb6b1;
+}
+
 .controls.idle-cue {
   animation: control-ring 1.15s ease-out;
 }
@@ -63,6 +73,7 @@ canvas {
 }
 
 .idle-cue #add-predator { --cue-delay: 120ms; }
+.idle-cue #rivalry { --cue-delay: 240ms; }
 
 @keyframes control-ring {
   from { box-shadow: 0 0 0 0 #83ebce85; }

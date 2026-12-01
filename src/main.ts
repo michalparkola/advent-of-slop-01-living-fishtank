@@ -24,6 +24,7 @@ const idle = new IdleArrivals(tank);
 const controls = element('controls');
 const addTribe = element<HTMLButtonElement>('add-tribe');
 const addPredator = element<HTMLButtonElement>('add-predator');
+const rivalry = element<HTMLButtonElement>('rivalry');
 let running = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let scale = 1;
 let needsDraw = true;
@@ -31,6 +32,10 @@ let needsDraw = true;
 function updateAvailability() {
   addTribe.disabled = tank.enabled.every(Boolean);
   addPredator.disabled = tank.predators.length >= predatorLimit;
+}
+
+function showRivalry() {
+  rivalry.setAttribute('aria-checked', String(tank.rivalry));
 }
 
 function applyControl(add: () => void) {
@@ -43,6 +48,14 @@ function applyControl(add: () => void) {
 
 addTribe.addEventListener('click', () => applyControl(() => tank.addTribe()));
 addPredator.addEventListener('click', () => applyControl(() => tank.addPredator()));
+rivalry.addEventListener('click', () => applyControl(() => {
+  tank.rivalry = !tank.rivalry;
+  showRivalry();
+  const url = new URL(location.href);
+  if (tank.rivalry) url.searchParams.set('rivalry', '1');
+  else url.searchParams.delete('rivalry');
+  history.replaceState(null, '', url);
+}));
 
 function resize() {
   const width = Math.max(1, canvas.clientWidth);
@@ -204,4 +217,5 @@ function animate(now: number) {
   requestAnimationFrame(animate);
 }
 updateAvailability();
+showRivalry();
 requestAnimationFrame(animate);
