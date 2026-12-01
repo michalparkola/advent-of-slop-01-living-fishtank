@@ -14,6 +14,7 @@ export const counterRadius = 45;
 const predatorStay = 12;
 const cruiseSpeed = 116;
 const lungeDuration = 0.32;
+const recoverSpeed = 82;
 const rallyRange = 132;
 
 type Body = { x: number; y: number; vx: number; vy: number; angle: number };
@@ -246,8 +247,8 @@ export class Tank {
       if (counter) {
         const { predator, angle, rushing } = counter;
         const radius = rushing ? 7 : counterRadius;
-        ax = (predator.x + Math.cos(angle) * radius - fish.x) * 13 - fish.vx * 3.8;
-        ay = (predator.y + Math.sin(angle) * radius - fish.y) * 13 - fish.vy * 3.8;
+        ax = (predator.x + Math.cos(angle) * radius - fish.x) * 13 + (predator.vx - fish.vx) * 3.8;
+        ay = (predator.y + Math.sin(angle) * radius - fish.y) * 13 + (predator.vy - fish.vy) * 3.8;
         speed = rushing ? 175 : 133;
       } else if (threat) {
         const escape = this.escape(fish, threat, schoolCenter, Math.sqrt(threatDistance));
@@ -466,7 +467,7 @@ export class Tank {
       if (predator.phaseRemaining <= 0 && !predator.counter) {
         predator.phase = 'hunt';
       } else {
-        this.move(predator, -predator.vx * 3.4, -predator.vy * 3.4, 85, dt, 5);
+        this.recover(predator, aim, dt);
         return;
       }
     }
@@ -488,6 +489,18 @@ export class Tank {
     const ay = (dy * desired - predator.vy) * 3.4;
     const steering = Math.min(1, 295 / Math.max(1, Math.hypot(ax, ay)));
     this.move(predator, ax * steering, ay * steering, cruiseSpeed, dt, 5);
+  }
+
+  private recover(predator: Predator, aim: Point, dt: number) {
+    const heading = Math.hypot(predator.vx, predator.vy) > 5
+      ? Math.atan2(predator.vy, predator.vx)
+      : predator.angle;
+    const toAim = Math.atan2(aim.y - predator.y, aim.x - predator.x);
+    const turn = Math.atan2(Math.sin(toAim - heading), Math.cos(toAim - heading));
+    const course = heading + Math.max(-1, Math.min(1, turn)) * 0.3;
+    const vx = Math.cos(course) * recoverSpeed;
+    const vy = Math.sin(course) * recoverSpeed;
+    this.move(predator, (vx - predator.vx) * 2.6, (vy - predator.vy) * 2.6, cruiseSpeed, dt, 5);
   }
 
   private enter(body: Swimmer, dt: number) {

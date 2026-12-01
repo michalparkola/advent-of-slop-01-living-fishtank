@@ -224,3 +224,45 @@ test('tribes split, circle, group, or hold near a lunging predator', () => {
   assert.deepEqual(response(3, 'windup'), response(3, null));
   assert.ok(response(3)[0] > response(3, null)[0]);
 });
+
+test('a predator slows a little but keeps swimming after a lunge', () => {
+  const tank = tankWith();
+  const predator = tank.addPredator();
+  position(predator, 300, 240);
+  Object.assign(predator, { vx: 95, nextLungeAt: 0 });
+  tank.fish.forEach((fish, index) => position(fish, 380 + index, 240));
+  for (let frame = 0; frame < 60 && predator.phase !== 'recover'; frame++) tank.step(1 / 60);
+  assert.equal(predator.phase, 'recover');
+  const speeds = [];
+  for (let frame = 0; frame < 50 && predator.phase === 'recover'; frame++) {
+    tank.step(1 / 60);
+    speeds.push(Math.hypot(predator.vx, predator.vy));
+  }
+  const settled = speeds.slice(15);
+  assert.ok(settled.length > 10);
+  assert.ok(Math.min(...settled) > 60, `slowest recovery speed ${Math.min(...settled)}`);
+  assert.ok(Math.max(...settled) < 105, `fastest recovery speed ${Math.max(...settled)}`);
+});
+
+test('a school can still counterattack a predator that keeps swimming', () => {
+  const tank = tankWith();
+  tank.fish.splice(18);
+  const predator = tank.addPredator();
+  position(predator, 300, 240);
+  Object.assign(predator, { phase: 'recover', phaseRemaining: 0.95, vx: 85 });
+  tank.fish.forEach((fish, index) => {
+    const angle = index * Math.PI * 2 / tank.fish.length;
+    position(fish, 300 + Math.cos(angle) * 16, 240 + Math.sin(angle) * 16);
+  });
+  let rushed = false;
+  let travelled = 0;
+  for (let frame = 0; frame < 360 && tank.predators.length; frame++) {
+    const x = predator.x;
+    tank.step(1 / 60);
+    travelled += Math.abs(predator.x - x);
+    rushed ||= predator.counter?.rushAt !== undefined;
+  }
+  assert.ok(rushed);
+  assert.ok(travelled > 40, `travelled ${travelled}`);
+  assert.equal(tank.predators.length, 0);
+});
