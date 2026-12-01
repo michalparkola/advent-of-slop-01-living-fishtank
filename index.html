@@ -3,11 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>My Advent of AI Slop entry</title>
-    <meta name="description" content="Made for Advent of AI Slop, December 2026." />
+    <meta name="theme-color" content="#0a1416" />
+    <title>Living Fishtank · Geometric Swarm Simulator</title>
+    <meta name="description" content="Watch geometric fish form schools, evade predators and fight for their tribe in a live swarm simulator." />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="My Advent of AI Slop entry" />
-    <meta property="og:description" content="Made for Advent of AI Slop, December 2026." />
+    <meta property="og:title" content="Living Fishtank · Geometric Swarm Simulator" />
+    <meta property="og:description" content="Watch geometric fish form schools, evade predators and fight for their tribe in a live swarm simulator." />
     <meta property="og:url" content="%VITE_SITE_URL%/" />
     <meta property="og:image" content="%VITE_SITE_URL%/preview.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -15,8 +16,72 @@
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
-    <!-- day: the day of December this was made for, 1 to 24. -->
     <advent-badge day="1"></advent-badge>
-    <main id="app"></main>
+    <main class="shell">
+      <header class="masthead">
+        <p class="eyebrow"><span class="tank-mark" aria-hidden="true"></span>GEOMETRIC SWARM SIMULATOR</p>
+        <h1>Living <span>fishtank</span></h1>
+      </header>
+
+      <div class="dashboard">
+        <section class="tank-panel" aria-label="Tank">
+          <header class="tank-header">
+            <div class="tank-heading">
+              <h2>Observation tank</h2>
+              <span class="status" id="status">Live</span>
+            </div>
+            <div class="transport">
+              <button type="button" class="tank-button" id="pause"><span class="pause-icon" aria-hidden="true"></span><span id="pause-label">Pause</span></button>
+              <button type="button" class="tank-button" id="reset"><span class="reset-icon" aria-hidden="true"></span>Reset</button>
+            </div>
+          </header>
+
+          <div class="water">
+            <span class="corner top-left" aria-hidden="true"></span>
+            <span class="corner top-right" aria-hidden="true"></span>
+            <span class="corner bottom-right" aria-hidden="true"></span>
+            <span class="corner bottom-left" aria-hidden="true"></span>
+            <canvas id="tank" role="img" aria-label="Geometric fish and predators swimming in the tank"></canvas>
+          </div>
+
+          <dl class="telemetry">
+            <div><dt>Fish</dt><dd id="fish-count">0</dd></div>
+            <div><dt>Predators</dt><dd id="predator-count">0</dd></div>
+            <div><dt>Lost</dt><dd id="loss-count">0</dd></div>
+            <div class="clock"><dt>Time</dt><dd id="clock">00:00</dd></div>
+          </dl>
+        </section>
+
+        <aside class="controls" aria-label="Tank controls">
+          <section aria-labelledby="tribes-title">
+            <div class="section-heading">
+              <h2 id="tribes-title">Tribes</h2>
+              <span class="section-count" id="tribe-count">0 / 4</span>
+            </div>
+            <div class="tribe-list" id="tribe-list"></div>
+          </section>
+
+          <section class="control-section" aria-labelledby="predators-title">
+            <div class="section-heading">
+              <h2 id="predators-title"><span class="shape predator" aria-hidden="true"></span>Predators</h2>
+              <div class="stepper">
+                <button type="button" id="remove-predator" aria-label="Remove predator">−</button>
+                <output id="predator-setting" aria-label="Active predators">0</output>
+                <button type="button" id="add-predator" aria-label="Add predator">+</button>
+              </div>
+            </div>
+            <p>Scattered fish flee. <span id="defense-size">9</span> fish in a school can fight back.</p>
+          </section>
+
+          <section class="control-section rivalry" aria-labelledby="rivalry-title">
+            <div class="section-heading">
+              <h2 id="rivalry-title">Tribe rivalry</h2>
+              <button type="button" class="switch" id="rivalry" role="switch" aria-label="Tribe rivalry" aria-checked="false"><span></span></button>
+            </div>
+            <p>Let rival schools fight on contact.</p>
+          </section>
+        </aside>
+      </div>
+    </main>
   </body>
 </html>
