@@ -1,5 +1,5 @@
 import './style.css';
-import { defenseSize, predatorColor, predatorLimit, Tank, tribes } from './simulation';
+import { predatorColor, predatorLimit, Tank, tribes } from './simulation';
 import type { Fish, Predator } from './simulation';
 
 function element<T extends HTMLElement>(id: string) {
@@ -18,15 +18,8 @@ tank.setTribe(0, true);
 tank.setTribe(1, true);
 
 const tribeList = element('tribe-list');
-const tribeCount = element('tribe-count');
-const fishCount = element('fish-count');
-const predatorCount = element('predator-count');
 const predatorSetting = element('predator-setting');
-const lossCount = element('loss-count');
-const clock = element('clock');
-const status = element('status');
 const pauseButton = element<HTMLButtonElement>('pause');
-const pauseLabel = element('pause-label');
 const addPredator = element<HTMLButtonElement>('add-predator');
 const removePredator = element<HTMLButtonElement>('remove-predator');
 const rivalry = element('rivalry');
@@ -34,60 +27,42 @@ let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let scale = 1;
 let needsDraw = true;
 
-element('defense-size').textContent = String(defenseSize);
-
 const tribeButtons = tribes.map(({ name, color, shape }, tribe) => {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'tribe-button';
+  button.title = name;
   button.setAttribute('aria-label', name);
   button.style.setProperty('--fish-color', color);
 
   const icon = document.createElement('span');
   icon.className = `shape ${shape}`;
   icon.setAttribute('aria-hidden', 'true');
-  const label = document.createElement('span');
-  label.textContent = name;
-  const population = document.createElement('span');
-  population.className = 'tribe-population';
-  button.append(icon, label, population);
+  button.append(icon);
   button.addEventListener('click', () => {
     tank.setTribe(tribe, !tank.enabled[tribe]);
     updateInterface();
   });
   tribeList.append(button);
-  return { button, population };
+  return button;
 });
 
-function setText(node: HTMLElement, value: string) {
-  if (node.textContent !== value) node.textContent = value;
-}
-
-function updateCounts() {
-  const counts = tank.tribeCounts();
-  for (const [index, { button, population }] of tribeButtons.entries()) {
-    const pressed = String(tank.enabled[index]);
-    if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
-    setText(population, tank.enabled[index] ? String(counts[index]) : 'Off');
-  }
-  setText(tribeCount, `${tank.enabled.filter(Boolean).length} / ${tribes.length}`);
-  setText(fishCount, String(tank.fish.length));
-  setText(predatorCount, String(tank.predators.length));
-  setText(predatorSetting, String(tank.predators.length));
-  setText(lossCount, String(tank.losses));
-  const minutes = Math.floor(tank.elapsed / 60);
-  const seconds = Math.floor(tank.elapsed % 60);
-  setText(clock, `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`);
-  addPredator.disabled = tank.predators.length >= predatorLimit;
-  removePredator.disabled = tank.predators.length === 0;
+function updatePredatorCount() {
+  const count = tank.predators.length;
+  const value = String(count);
+  if (predatorSetting.textContent !== value) predatorSetting.textContent = value;
+  addPredator.disabled = count >= predatorLimit;
+  removePredator.disabled = count === 0;
 }
 
 function updateInterface() {
-  updateCounts();
-  status.textContent = paused ? 'Paused' : 'Live';
-  status.dataset.paused = String(paused);
+  tribeButtons.forEach((button, index) => {
+    button.setAttribute('aria-pressed', String(tank.enabled[index]));
+  });
+  updatePredatorCount();
+  const pauseAction = paused ? 'Resume' : 'Pause';
   pauseButton.dataset.paused = String(paused);
-  pauseLabel.textContent = paused ? 'Resume' : 'Pause';
+  pauseButton.setAttribute('aria-label', pauseAction);
+  pauseButton.title = pauseAction;
   rivalry.setAttribute('aria-checked', String(tank.rivalry));
   needsDraw = true;
 }
@@ -132,22 +107,6 @@ const points = Array.from({ length: 60 }, (_, index) => [
 
 function drawWater(ctx: CanvasRenderingContext2D) {
   const { width, height, elapsed } = tank;
-  const radius = Math.min(width, height) * 0.22;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = '#80ddd326';
-  ctx.setLineDash([2, 6]);
-  ctx.beginPath();
-  ctx.arc(width / 2, height / 2, radius, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.strokeStyle = '#80ddd319';
-  ctx.beginPath();
-  ctx.arc(width / 2, height / 2, radius * 1.54, 0, Math.PI * 2);
-  ctx.moveTo(width / 2 - 8, height / 2);
-  ctx.lineTo(width / 2 + 8, height / 2);
-  ctx.moveTo(width / 2, height / 2 - 8);
-  ctx.lineTo(width / 2, height / 2 + 8);
-  ctx.stroke();
   points.forEach(([u, v], index) => {
     ctx.fillStyle = index % 5 === 0 ? '#99f3de40' : '#9ce7de24';
     const y = (v * height + elapsed * (1 + index % 3)) % height;
@@ -242,7 +201,7 @@ function animate(now: number) {
     needsDraw = false;
   }
   if (now - lastUpdate > 150 && !paused) {
-    updateCounts();
+    updatePredatorCount();
     lastUpdate = now;
   }
   requestAnimationFrame(animate);
