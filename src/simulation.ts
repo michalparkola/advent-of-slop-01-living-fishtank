@@ -9,17 +9,25 @@ export const predatorColor = '#ff746e';
 export const schoolSize = 32;
 export const defenseSize = 9;
 export const predatorLimit = 5;
+export const windupDuration = 0.48;
+export const counterRadius = 45;
 const predatorStay = 12;
+const lungeDuration = 0.43;
+const lungeSpeed = 325;
+const rallyRange = 132;
 
 type Body = { x: number; y: number; vx: number; vy: number; angle: number };
 type Swimmer = Body & { entering: boolean };
 type Side = 'left' | 'right';
+type PredatorPhase = 'hunt' | 'windup' | 'lunge' | 'recover';
+type Counter = { fish: Fish[]; angle: number; startedAt: number; rushAt?: number };
 
 export type Fish = Swimmer & {
   tribe: number; speed: number; cooldown: number; countering: boolean; scoutPhase?: number;
 };
 export type Predator = Swimmer & {
   health: number; cooldown: number; surrounded: boolean; timeRemaining: number; exitSide?: Side;
+  phase: PredatorPhase; phaseRemaining: number; counter?: Counter;
 };
 export type Pixel = Body & { life: number; size: number; color: string };
 
@@ -113,7 +121,7 @@ export class Tank {
 
   private spawnPredator() {
     const fromLeft = this.predators.length % 2 === 0;
-    const predator = {
+    const predator: Predator = {
       x: fromLeft ? -36 : this.width + 36,
       y: this.height * (0.25 + 0.5 * this.random()),
       vx: fromLeft ? 110 : -110,
@@ -121,9 +129,11 @@ export class Tank {
       angle: fromLeft ? 0 : Math.PI,
       entering: true,
       cooldown: 0,
-      health: 2.8,
+      health: 4.5,
       surrounded: false,
       timeRemaining: predatorStay,
+      phase: 'hunt',
+      phaseRemaining: 0,
     };
     this.predators.push(predator);
     return predator;
@@ -145,11 +155,12 @@ export class Tank {
       if (predator.timeRemaining <= 0) {
         predator.exitSide = this.nearestSide(predator.x);
         predator.surrounded = false;
+        predator.counter = undefined;
       }
     }
     const orbits = tribes.map((_, tribe) => this.orbit(tribe));
     const crowd = new Map<Fish, number>();
-    const counterTargets = new Map<Fish, Predator>();
+    const counterTargets = this.prepareCounters();
     const defeated = new Set<Fish>();
     const departed = new Set<Fish>();
     for (const fish of this.fish) {
@@ -166,6 +177,7 @@ export class Tank {
         continue;
       }
       const orbit = orbits[fish.tribe]!;
+      const { shape } = tribes[fish.tribe]!;
       let ax = (orbit.x - fish.x) * 0.59;
       let ay = (orbit.y - fish.y) * 0.59;
       if (fish.scoutPhase !== undefined) {
@@ -204,41 +216,48 @@ export class Tank {
           ay += (fish.y - other.y) * force;
         }
       }
+      const schoolCenter = nearby > 1
+        ? { x: centerX / (nearby - 1), y: centerY / (nearby - 1) }
+        : fish;
       if (nearby > 1) {
-        const cohesion = fish.scoutPhase === undefined ? 0.65 : 0.15;
-        ax += (centerX / (nearby - 1) - fish.x) * cohesion + (velocityX / (nearby - 1) - fish.vx) * 0.88;
-        ay += (centerY / (nearby - 1) - fish.y) * cohesion + (velocityY / (nearby - 1) - fish.vy) * 0.88;
+        const cohesion = fish.scoutPhase === undefined ? (shape === 'round' ? 1.3 : 0.65) : 0.15;
+        ax += (schoolCenter.x - fish.x) * cohesion + (velocityX / (nearby - 1) - fish.vx) * 0.88;
+        ay += (schoolCenter.y - fish.y) * cohesion + (velocityY / (nearby - 1) - fish.vy) * 0.88;
       }
       crowd.set(fish, swarm);
       fish.cooldown = Math.max(0, fish.cooldown - dt);
 
       let threat: Predator | undefined;
-      let threatDistance = 136 ** 2;
+      let threatDistance = 148 ** 2;
       for (const predator of this.predators) {
         if (predator.entering || predator.exitSide) continue;
         const square = distanceSquared(fish, predator);
+        const range = shape === 'block' && predator.phase !== 'lunge' ? 63 : 148;
+        if (square >= range ** 2) continue;
         if (square >= threatDistance) continue;
         threat = predator;
         threatDistance = square;
       }
-      fish.countering = !!threat && swarm >= defenseSize;
-      if (threat) {
-        if (fish.countering) {
-          counterTargets.set(fish, threat);
-          ax = ax * 0.25 + (threat.x - fish.x) * 3.8 - fish.vx * 1.25;
-          ay = ay * 0.25 + (threat.y - fish.y) * 3.8 - fish.vy * 1.25;
-        } else {
-          const distance = Math.max(1, Math.sqrt(threatDistance));
-          const force = (136 - distance) * 3.5 / distance;
-          ax = ax * 0.35 + (fish.x - threat.x) * force;
-          ay = ay * 0.35 + (fish.y - threat.y) * force;
-        }
+      const counter = counterTargets.get(fish);
+      fish.countering = !!counter;
+      let speed = fish.speed;
+      if (counter) {
+        const { predator, angle, rushing } = counter;
+        const radius = rushing ? 7 : counterRadius;
+        ax = (predator.x + Math.cos(angle) * radius - fish.x) * 13 - fish.vx * 3.8;
+        ay = (predator.y + Math.sin(angle) * radius - fish.y) * 13 - fish.vy * 3.8;
+        speed = rushing ? 175 : 133;
+      } else if (threat) {
+        const escape = this.escape(fish, threat, schoolCenter, Math.sqrt(threatDistance));
+        ax = ax * escape.cohesion + escape.x;
+        ay = ay * escape.cohesion + escape.y;
+        speed = escape.speed;
       } else if (rival) {
         const pursuit = Math.min(1.65, 150 / Math.sqrt(rivalDistance));
         ax = ax * 0.6 + (rival.x - fish.x) * pursuit;
         ay = ay * 0.6 + (rival.y - fish.y) * pursuit;
       }
-      this.move(fish, ax, ay, fish.speed * (threat ? 1.7 : 1), dt, 3);
+      this.move(fish, ax, ay, speed, dt, 3);
 
       if (rival && this.elapsed >= this.nextClash && fish.cooldown === 0 && rivalDistance < 11 ** 2) {
         const rivalCrowd = crowd.get(rival) ?? this.fish.filter(other =>
@@ -272,36 +291,35 @@ export class Tank {
       for (const fish of this.fish) {
         if (fish.entering || this.retreatSides[fish.tribe] || defeated.has(fish)) continue;
         const square = distanceSquared(predator, fish);
-        if (counterTargets.get(fish) === predator && square < 37 ** 2) countering++;
-        if (!fish.countering && square < closestCatch) {
+        const counter = counterTargets.get(fish);
+        if (counter?.predator === predator && counter.rushing && square < 32 ** 2) countering++;
+        if (square < closestCatch) {
           caught = fish;
           closestCatch = square;
         }
-        const score = Math.sqrt(square) + Math.min(crowd.get(fish) ?? 1, defenseSize) * 5;
+        const score = Math.sqrt(square) - Math.min(crowd.get(fish) ?? 1, defenseSize) * 3;
         if (score >= bestScore) continue;
         target = fish;
         bestScore = score;
       }
-      predator.surrounded = countering >= 4;
+      predator.surrounded = countering >= Math.ceil(defenseSize / 2);
       if (predator.surrounded) {
-        predator.health -= countering * 0.25 * dt;
+        predator.health -= countering * 0.53 * dt;
         if (predator.health <= 0) {
           defeatedPredators.add(predator);
           this.burst(predator, 25);
           continue;
         }
-      } else if (caught && predator.cooldown === 0) {
+      }
+      if (caught && predator.cooldown === 0 && predator.phase !== 'windup') {
         defeated.add(caught);
-        predator.cooldown = 0.48;
+        predator.cooldown = predator.phase === 'lunge' ? 0.11 : 0.62;
       }
       const aim = target ?? {
         x: this.width * (0.5 + Math.sin(this.elapsed * 0.8) * 0.32),
         y: this.height * (0.5 + Math.cos(this.elapsed * 0.7) * 0.32),
       };
-      this.move(predator,
-        (aim.x - predator.x) * 2.3 - predator.vx * 0.72,
-        (aim.y - predator.y) * 2.3 - predator.vy * 0.72,
-        predator.surrounded ? 31 : 106, dt, 5);
+      this.hunt(predator, aim, !!target, dt);
     }
 
     for (const fish of defeated) this.burst(fish, 12);
@@ -322,6 +340,138 @@ export class Tank {
       pixel.life -= dt;
     }
     this.pixels = this.pixels.filter(pixel => pixel.life > 0);
+  }
+
+  private prepareCounters() {
+    const assignments = new Map<Fish, { predator: Predator; angle: number; rushing: boolean }>();
+    for (const predator of this.predators) {
+      if (predator.phase !== 'recover' || predator.exitSide) continue;
+      const groups = tribes.map((): Fish[] => []);
+      for (const fish of this.fish) {
+        if (fish.entering || this.retreatSides[fish.tribe] || assignments.has(fish)) continue;
+        if (distanceSquared(fish, predator) < rallyRange ** 2) groups[fish.tribe]!.push(fish);
+      }
+
+      let counter = predator.counter;
+      if (counter) {
+        const eligible = groups[counter.fish[0]!.tribe]!;
+        counter.fish = counter.fish.filter(fish => eligible.includes(fish));
+        if (counter.fish.length < defenseSize || (counter.rushAt !== undefined && this.elapsed - counter.rushAt > 0.94)) {
+          predator.counter = undefined;
+          predator.phase = 'hunt';
+          continue;
+        }
+      } else {
+        const school = groups.reduce((largest, group) => group.length > largest.length ? group : largest, []);
+        if (school.length < defenseSize) continue;
+        const angleOf = (fish: Fish) => Math.atan2(fish.y - predator.y, fish.x - predator.x);
+        const fish = school
+          .sort((a, b) => distanceSquared(a, predator) - distanceSquared(b, predator))
+          .slice(0, 15)
+          .sort((a, b) => angleOf(a) - angleOf(b));
+        counter = { fish, angle: angleOf(fish[0]!), startedAt: this.elapsed };
+        predator.counter = counter;
+      }
+
+      const age = this.elapsed - counter.startedAt;
+      const radiusReady = counter.fish.filter(fish =>
+        Math.abs(Math.sqrt(distanceSquared(fish, predator)) - counterRadius) < 15).length;
+      if (counter.rushAt === undefined && (age > 1.65 || (age > 0.85 && radiusReady >= defenseSize))) {
+        counter.rushAt = this.elapsed;
+      }
+      const rushing = counter.rushAt !== undefined;
+      counter.fish.forEach((fish, index) => {
+        const drift = ((counter.rushAt ?? this.elapsed) - counter.startedAt) * 0.62;
+        const angle = counter.angle + index * Math.PI * 2 / counter.fish.length + drift;
+        assignments.set(fish, { predator, angle, rushing });
+      });
+    }
+    return assignments;
+  }
+
+  private escape(fish: Fish, predator: Predator, schoolCenter: Point, distance: number) {
+    const dx = fish.x - predator.x;
+    const dy = fish.y - predator.y;
+    const unit = Math.max(1, distance);
+    const x = dx / unit;
+    const y = dy / unit;
+    const strength = 1 - distance / 148;
+    const charging = predator.phase === 'windup' || predator.phase === 'lunge';
+    const urgency = predator.phase === 'lunge' ? 1.32 : 1;
+    switch (tribes[fish.tribe]!.shape) {
+      case 'dart': {
+        const nx = -Math.sin(predator.angle);
+        const ny = Math.cos(predator.angle);
+        const side = Math.sign(dx * nx + dy * ny) || 1;
+        const split = charging ? side * 395 * urgency : 0;
+        return { x: nx * split + x * 280 * strength, y: ny * split + y * 280 * strength, cohesion: 0.23, speed: 126 };
+      }
+      case 'rhomb':
+        return {
+          x: (x * 235 - y * 330) * strength * urgency,
+          y: (y * 235 + x * 330) * strength * urgency,
+          cohesion: 0.42, speed: 111,
+        };
+      case 'round': {
+        const sx = schoolCenter.x - predator.x;
+        const sy = schoolCenter.y - predator.y;
+        const length = Math.max(1, Math.hypot(sx, sy));
+        return {
+          x: (sx / length * 320 + x * 125) * strength * urgency,
+          y: (sy / length * 320 + y * 125) * strength * urgency,
+          cohesion: 0.95, speed: 94,
+        };
+      }
+      case 'block':
+        return { x: x * 560 * strength * urgency, y: y * 560 * strength * urgency, cohesion: 0.66, speed: 117 };
+    }
+  }
+
+  private hunt(predator: Predator, aim: Point, hasTarget: boolean, dt: number) {
+    predator.phaseRemaining -= dt;
+    if (predator.phase === 'windup') {
+      if (predator.phaseRemaining <= 0) {
+        predator.phase = 'lunge';
+        predator.phaseRemaining = lungeDuration;
+        predator.cooldown = 0;
+      }
+      return;
+    }
+    if (predator.phase === 'lunge') {
+      predator.vx = Math.cos(predator.angle) * lungeSpeed;
+      predator.vy = Math.sin(predator.angle) * lungeSpeed;
+      const x = predator.x + predator.vx * dt;
+      const y = predator.y + predator.vy * dt;
+      predator.x = Math.min(this.width - 5, Math.max(5, x));
+      predator.y = Math.min(this.height - 5, Math.max(5, y));
+      if (predator.phaseRemaining <= 0 || predator.x !== x || predator.y !== y) {
+        predator.phase = 'recover';
+        predator.phaseRemaining = 0.95;
+        predator.vx *= 0.12;
+        predator.vy *= 0.12;
+      }
+      return;
+    }
+    if (predator.phase === 'recover') {
+      if (predator.phaseRemaining <= 0 && !predator.counter) {
+        predator.phase = 'hunt';
+      } else {
+        this.move(predator, -predator.vx * 7, -predator.vy * 7, 40, dt, 5);
+        return;
+      }
+    }
+    if (hasTarget && predator.cooldown === 0 && distanceSquared(predator, aim) < 158 ** 2) {
+      predator.phase = 'windup';
+      predator.phaseRemaining = windupDuration;
+      predator.angle = Math.atan2(aim.y - predator.y, aim.x - predator.x);
+      predator.vx = 0;
+      predator.vy = 0;
+      return;
+    }
+    this.move(predator,
+      (aim.x - predator.x) * 2.3 - predator.vx * 0.72,
+      (aim.y - predator.y) * 2.3 - predator.vy * 0.72,
+      120, dt, 5);
   }
 
   private enter(body: Swimmer, dt: number) {

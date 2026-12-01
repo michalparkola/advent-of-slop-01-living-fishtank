@@ -1,6 +1,6 @@
 import './style.css';
 import { IdleArrivals } from './idle-arrivals';
-import { predatorColor, predatorLimit, Tank, tribes } from './simulation';
+import { counterRadius, predatorColor, predatorLimit, Tank, tribes, windupDuration } from './simulation';
 import type { Fish, Predator } from './simulation';
 
 function element<T extends HTMLElement>(id: string) {
@@ -79,47 +79,93 @@ function polygon(ctx: CanvasRenderingContext2D, points: readonly (readonly [numb
 
 function drawFish(ctx: CanvasRenderingContext2D, fish: Fish) {
   const tribe = tribes[fish.tribe]!;
+  const tail = Math.sin(tank.elapsed * 16 + fish.speed * 0.73) * 1.6;
   ctx.save();
   ctx.translate(fish.x, fish.y);
   ctx.rotate(fish.angle);
   ctx.fillStyle = tribe.color;
   ctx.shadowColor = tribe.color;
-  ctx.shadowBlur = fish.countering ? 13 : 7;
+  ctx.shadowBlur = fish.countering ? 10 : 4;
+  polygon(ctx, [[-3, 0], [-11, -3.1 + tail], [-9.6, tail], [-11, 3.1 + tail]]);
   switch (tribe.shape) {
     case 'dart':
-      polygon(ctx, [[7, 0], [-5, -4.5], [-2, 0], [-5, 4.5]]);
+      polygon(ctx, [[8.9, 0], [1, -3.9], [-5.7, -1.7], [-5.7, 1.7], [1, 3.9]]);
       break;
     case 'rhomb':
-      polygon(ctx, [[6, 0], [-1, -4.1], [-5, 0], [-1, 4.1]]);
+      polygon(ctx, [[8.2, 0], [0.2, -5.3], [-6.5, 0], [0.2, 5.3]]);
       break;
     case 'round':
       ctx.beginPath();
-      ctx.arc(0, 0, 3.8, 0, Math.PI * 2);
+      ctx.ellipse(0.7, 0, 7.2, 4.2, 0, 0, Math.PI * 2);
       ctx.fill();
       break;
     case 'block':
-      ctx.fillRect(-3.6, -3.6, 7.2, 7.2);
+      polygon(ctx, [[7.5, -2.6], [4.5, -4.4], [-4.7, -4.4], [-6.5, -1.8], [-6.5, 1.8], [-4.7, 4.4], [4.5, 4.4], [7.5, 2.6]]);
       break;
   }
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#10282d';
+  ctx.beginPath();
+  ctx.arc(4.4, -0.75, 0.85, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawCounter(ctx: CanvasRenderingContext2D, predator: Predator) {
+  const counter = predator.counter;
+  if (!counter) return;
+  const frontFish = counter.fish[0];
+  if (!frontFish) return;
+  const color = tribes[frontFish.tribe]!.color;
+  const rushProgress = counter.rushAt === undefined ? 0 : Math.min(1, (tank.elapsed - counter.rushAt) / 0.36);
+  ctx.save();
+  ctx.translate(predator.x, predator.y);
+  ctx.rotate((tank.elapsed - counter.startedAt) * 0.62);
+  ctx.lineWidth = rushProgress ? 1.7 : 1;
+  ctx.strokeStyle = color + (rushProgress ? 'ba' : '67');
+  ctx.setLineDash(rushProgress ? [] : [8, 6]);
+  ctx.beginPath();
+  ctx.arc(0, 0, counterRadius - rushProgress * 27, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.restore();
 }
 
 function drawPredator(ctx: CanvasRenderingContext2D, predator: Predator) {
-  if (predator.surrounded) {
-    ctx.beginPath();
-    ctx.strokeStyle = '#ff746e85';
-    ctx.setLineDash([2, 4]);
-    ctx.arc(predator.x, predator.y, 22, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
   ctx.save();
   ctx.translate(predator.x, predator.y);
   ctx.rotate(predator.angle);
+  if (!predator.exitSide && predator.phase === 'windup') {
+    const charge = 1 - predator.phaseRemaining / windupDuration;
+    const guide = ctx.createLinearGradient(22, 0, 140, 0);
+    guide.addColorStop(0, '#ffb0a7');
+    guide.addColorStop(1, '#ff746e00');
+    ctx.strokeStyle = guide;
+    ctx.globalAlpha = 0.28 + charge * 0.65;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(24, 0);
+    ctx.lineTo(140, 0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  } else if (!predator.exitSide && predator.phase === 'lunge') {
+    const wake = ctx.createLinearGradient(-115, 0, -13, 0);
+    wake.addColorStop(0, '#ff746e00');
+    wake.addColorStop(1, '#ff796d9e');
+    ctx.fillStyle = wake;
+    polygon(ctx, [[-115, 0], [-18, -7], [-9, 0], [-18, 7]]);
+  }
+
   ctx.fillStyle = predatorColor;
   ctx.shadowColor = predatorColor;
-  ctx.shadowBlur = 16;
-  polygon(ctx, [[13, -8], [7, 0], [13, 8], [-8, 4.5], [-13, 0], [-8, -4.5]]);
+  ctx.shadowBlur = predator.phase === 'lunge' ? 18 : 10;
+  polygon(ctx, [[-7, 0], [-22, -8], [-19, 0], [-22, 8]]);
+  polygon(ctx, [[19, -1], [12, 1], [18, 5], [7, 6.3], [-13, 2.2], [-13, -2.2], [-5, -5], [0, -10], [4, -6], [13, -4.8]]);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#442329';
+  ctx.beginPath();
+  ctx.arc(12, -2.4, 1.1, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -133,6 +179,7 @@ function draw() {
   context.setTransform(scale, 0, 0, scale, 0, 0);
   context.clearRect(0, 0, tank.width, tank.height);
   drawWater(context);
+  for (const predator of tank.predators) drawCounter(context, predator);
   for (const fish of tank.fish) drawFish(context, fish);
   for (const predator of tank.predators) drawPredator(context, predator);
   for (const pixel of tank.pixels) {
