@@ -9,11 +9,11 @@ export const predatorColor = '#ff746e';
 export const schoolSize = 32;
 export const defenseSize = 9;
 export const predatorLimit = 5;
-export const windupDuration = 0.48;
+export const windupDuration = 0.19;
 export const counterRadius = 45;
 const predatorStay = 12;
-const lungeDuration = 0.43;
-const lungeSpeed = 325;
+const cruiseSpeed = 116;
+const lungeDuration = 0.32;
 const rallyRange = 132;
 
 type Body = { x: number; y: number; vx: number; vy: number; angle: number };
@@ -27,7 +27,7 @@ export type Fish = Swimmer & {
 };
 export type Predator = Swimmer & {
   health: number; cooldown: number; surrounded: boolean; timeRemaining: number; exitSide?: Side;
-  phase: PredatorPhase; phaseRemaining: number; counter?: Counter;
+  phase: PredatorPhase; phaseRemaining: number; nextLungeAt: number; lungeAngle: number; counter?: Counter;
 };
 export type Pixel = Body & { life: number; size: number; color: string };
 
@@ -134,6 +134,8 @@ export class Tank {
       timeRemaining: predatorStay,
       phase: 'hunt',
       phaseRemaining: 0,
+      nextLungeAt: this.elapsed + 2.4 + this.random() * 2.4,
+      lungeAngle: fromLeft ? 0 : Math.PI,
     };
     this.predators.push(predator);
     return predator;
@@ -311,11 +313,14 @@ export class Tank {
           continue;
         }
       }
-      if (caught && predator.cooldown === 0 && predator.phase !== 'windup') {
+      if (caught && predator.cooldown === 0) {
         defeated.add(caught);
         predator.cooldown = predator.phase === 'lunge' ? 0.11 : 0.62;
       }
-      const aim = target ?? {
+      const aim = target ? {
+        x: target.x + target.vx * 0.18,
+        y: target.y + target.vy * 0.18,
+      } : {
         x: this.width * (0.5 + Math.sin(this.elapsed * 0.8) * 0.32),
         y: this.height * (0.5 + Math.cos(this.elapsed * 0.7) * 0.32),
       };
@@ -396,14 +401,13 @@ export class Tank {
     const x = dx / unit;
     const y = dy / unit;
     const strength = 1 - distance / 148;
-    const charging = predator.phase === 'windup' || predator.phase === 'lunge';
     const urgency = predator.phase === 'lunge' ? 1.32 : 1;
     switch (tribes[fish.tribe]!.shape) {
       case 'dart': {
         const nx = -Math.sin(predator.angle);
         const ny = Math.cos(predator.angle);
         const side = Math.sign(dx * nx + dy * ny) || 1;
-        const split = charging ? side * 395 * urgency : 0;
+        const split = predator.phase === 'lunge' ? side * 395 * urgency : 0;
         return { x: nx * split + x * 280 * strength, y: ny * split + y * 280 * strength, cohesion: 0.23, speed: 126 };
       }
       case 'rhomb':
@@ -430,6 +434,9 @@ export class Tank {
   private hunt(predator: Predator, aim: Point, hasTarget: boolean, dt: number) {
     predator.phaseRemaining -= dt;
     if (predator.phase === 'windup') {
+      const vx = Math.cos(predator.lungeAngle) * 92;
+      const vy = Math.sin(predator.lungeAngle) * 92;
+      this.move(predator, (vx - predator.vx) * 4.8, (vy - predator.vy) * 4.8, cruiseSpeed, dt, 5);
       if (predator.phaseRemaining <= 0) {
         predator.phase = 'lunge';
         predator.phaseRemaining = lungeDuration;
@@ -438,8 +445,11 @@ export class Tank {
       return;
     }
     if (predator.phase === 'lunge') {
-      predator.vx = Math.cos(predator.angle) * lungeSpeed;
-      predator.vy = Math.sin(predator.angle) * lungeSpeed;
+      const progress = 1 - Math.max(0, predator.phaseRemaining) / lungeDuration;
+      const speed = cruiseSpeed + Math.sin(progress * Math.PI) * 135;
+      predator.angle = predator.lungeAngle;
+      predator.vx = Math.cos(predator.angle) * speed;
+      predator.vy = Math.sin(predator.angle) * speed;
       const x = predator.x + predator.vx * dt;
       const y = predator.y + predator.vy * dt;
       predator.x = Math.min(this.width - 5, Math.max(5, x));
@@ -447,8 +457,8 @@ export class Tank {
       if (predator.phaseRemaining <= 0 || predator.x !== x || predator.y !== y) {
         predator.phase = 'recover';
         predator.phaseRemaining = 0.95;
-        predator.vx *= 0.12;
-        predator.vy *= 0.12;
+        predator.vx *= 0.66;
+        predator.vy *= 0.66;
       }
       return;
     }
@@ -456,22 +466,28 @@ export class Tank {
       if (predator.phaseRemaining <= 0 && !predator.counter) {
         predator.phase = 'hunt';
       } else {
-        this.move(predator, -predator.vx * 7, -predator.vy * 7, 40, dt, 5);
+        this.move(predator, -predator.vx * 3.4, -predator.vy * 3.4, 85, dt, 5);
         return;
       }
     }
-    if (hasTarget && predator.cooldown === 0 && distanceSquared(predator, aim) < 158 ** 2) {
+    const dx = aim.x - predator.x;
+    const dy = aim.y - predator.y;
+    const distance = Math.hypot(dx, dy);
+    const speed = Math.hypot(predator.vx, predator.vy);
+    const ahead = dx * predator.vx + dy * predator.vy;
+    if (hasTarget && this.elapsed >= predator.nextLungeAt && predator.cooldown === 0 &&
+        speed > 52 && distance > 36 && distance < 119 && ahead > distance * speed * 0.74) {
       predator.phase = 'windup';
       predator.phaseRemaining = windupDuration;
-      predator.angle = Math.atan2(aim.y - predator.y, aim.x - predator.x);
-      predator.vx = 0;
-      predator.vy = 0;
+      predator.lungeAngle = Math.atan2(dy, dx);
+      predator.nextLungeAt = this.elapsed + 4.6 + this.random() * 2.4;
       return;
     }
-    this.move(predator,
-      (aim.x - predator.x) * 2.3 - predator.vx * 0.72,
-      (aim.y - predator.y) * 2.3 - predator.vy * 0.72,
-      120, dt, 5);
+    const desired = cruiseSpeed / Math.max(distance, 22);
+    const ax = (dx * desired - predator.vx) * 3.4;
+    const ay = (dy * desired - predator.vy) * 3.4;
+    const steering = Math.min(1, 295 / Math.max(1, Math.hypot(ax, ay)));
+    this.move(predator, ax * steering, ay * steering, cruiseSpeed, dt, 5);
   }
 
   private enter(body: Swimmer, dt: number) {

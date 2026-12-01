@@ -135,24 +135,51 @@ test('a surviving predator exits after 12 seconds in the tank', () => {
   assert.equal(tank.pixels.length, 0);
 });
 
-test('a predator lines up a target before making a fast, committed lunge', () => {
+test('a close target does not interrupt normal swimming before a lunge is due', () => {
   const tank = tankWith();
   const predator = tank.addPredator();
   position(predator, 420, 240);
-  tank.fish.forEach((fish, index) => position(fish, 485 + index, 240));
+  predator.vx = 95;
+  tank.fish.forEach((fish, index) => position(fish, 500 + index, 240));
+
+  for (let frame = 0; frame < 20; frame++) {
+    tank.step(1 / 60);
+    assert.equal(predator.phase, 'hunt');
+  }
+  assert.ok(predator.x > 440);
+});
+
+test('a predator swims through the windup before making a short burst', () => {
+  const tank = tankWith();
+  const predator = tank.addPredator();
+  position(predator, 420, 240);
+  Object.assign(predator, { vx: 95, nextLungeAt: 0 });
+  tank.fish.forEach((fish, index) => position(fish, 500 + index, 240));
   tank.step(1 / 60);
   assert.equal(predator.phase, 'windup');
-  const angle = predator.angle;
   const x = predator.x;
-  for (let frame = 0; frame < 20; frame++) tank.step(1 / 60);
-  assert.equal(predator.phase, 'windup');
-  assert.equal(predator.angle, angle);
-  assert.ok(Math.abs(predator.x - x) < 10);
-  for (let frame = 0; frame < 25 && predator.phase !== 'lunge'; frame++) tank.step(1 / 60);
+  for (let frame = 0; frame < 7; frame++) tank.step(1 / 60);
+  assert.ok(predator.x - x > 8);
+  for (let frame = 0; frame < 8 && predator.phase !== 'lunge'; frame++) tank.step(1 / 60);
   assert.equal(predator.phase, 'lunge');
+  assert.ok(predator.nextLungeAt - tank.elapsed > 4);
+  let speed = 0;
+  for (let frame = 0; frame < 12; frame++) {
+    tank.step(1 / 60);
+    speed = Math.max(speed, Math.hypot(predator.vx, predator.vy));
+  }
+  assert.ok(speed > 190);
+});
+
+test('a predator turns toward prey behind it before it can lunge', () => {
+  const tank = tankWith();
+  const predator = tank.addPredator();
+  position(predator, 420, 240);
+  Object.assign(predator, { vx: -95, nextLungeAt: 0 });
+  tank.fish.forEach((fish, index) => position(fish, 500 + index, 240));
   tank.step(1 / 60);
-  assert.ok(predator.vx > 240);
-  assert.equal(predator.angle, angle);
+  assert.equal(predator.phase, 'hunt');
+  assert.ok(predator.vx > -95 && predator.vx < 0);
 });
 
 test('a counterattack breaks when its school falls below nine fighters', () => {
@@ -175,15 +202,15 @@ test('a counterattack breaks when its school falls below nine fighters', () => {
   assert.equal(predator.surrounded, false);
 });
 
-test('tribes split, circle, group, or hold when a predator lines up a lunge', () => {
-  function response(tribe, withPredator = true) {
+test('tribes split, circle, group, or hold near a lunging predator', () => {
+  function response(tribe, phase = 'lunge') {
     const tank = tankWith([tribe]);
     const fish = tank.fish[0];
     position(fish, 510, 224);
-    if (withPredator) {
+    if (phase) {
       const predator = tank.addPredator();
       position(predator, 420, 240);
-      Object.assign(predator, { phase: 'windup', phaseRemaining: 0.48 });
+      Object.assign(predator, { phase, phaseRemaining: 0.18 });
     }
     tank.step(1 / 60);
     return [fish.vx, fish.vy];
@@ -194,5 +221,6 @@ test('tribes split, circle, group, or hold when a predator lines up a lunge', ()
   assert.ok(dartY < -Math.abs(dartX) * 2);
   assert.ok(rhombY > 0);
   assert.ok(roundX > Math.abs(roundY));
-  assert.deepEqual(response(3), response(3, false));
+  assert.deepEqual(response(3, 'windup'), response(3, null));
+  assert.ok(response(3)[0] > response(3, null)[0]);
 });

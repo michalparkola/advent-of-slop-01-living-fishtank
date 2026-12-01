@@ -136,29 +136,18 @@ function drawPredator(ctx: CanvasRenderingContext2D, predator: Predator) {
   ctx.rotate(predator.angle);
   if (!predator.exitSide && predator.phase === 'windup') {
     const charge = 1 - predator.phaseRemaining / windupDuration;
-    const guide = ctx.createLinearGradient(22, 0, 140, 0);
-    guide.addColorStop(0, '#ffb0a7');
-    guide.addColorStop(1, '#ff746e00');
-    ctx.strokeStyle = guide;
-    ctx.globalAlpha = 0.28 + charge * 0.65;
-    ctx.setLineDash([6, 5]);
-    ctx.beginPath();
-    ctx.moveTo(24, 0);
-    ctx.lineTo(140, 0);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
+    ctx.scale(1 - charge * 0.09, 1 + charge * 0.06);
   } else if (!predator.exitSide && predator.phase === 'lunge') {
-    const wake = ctx.createLinearGradient(-115, 0, -13, 0);
+    const wake = ctx.createLinearGradient(-66, 0, -19, 0);
     wake.addColorStop(0, '#ff746e00');
-    wake.addColorStop(1, '#ff796d9e');
+    wake.addColorStop(1, '#ff796d67');
     ctx.fillStyle = wake;
-    polygon(ctx, [[-115, 0], [-18, -7], [-9, 0], [-18, 7]]);
+    polygon(ctx, [[-66, 0], [-17, -4], [-9, 0], [-17, 4]]);
   }
 
   ctx.fillStyle = predatorColor;
   ctx.shadowColor = predatorColor;
-  ctx.shadowBlur = predator.phase === 'lunge' ? 18 : 10;
+  ctx.shadowBlur = predator.phase === 'lunge' && !predator.exitSide ? 14 : 10;
   polygon(ctx, [[-7, 0], [-22, -8], [-19, 0], [-22, 8]]);
   polygon(ctx, [[19, -1], [12, 1], [18, 5], [7, 6.3], [-13, 2.2], [-13, -2.2], [-5, -5], [0, -10], [4, -6], [13, -4.8]]);
   ctx.shadowBlur = 0;
