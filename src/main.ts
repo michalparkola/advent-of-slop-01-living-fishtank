@@ -15,92 +15,33 @@ if (!canvasContext) throw new Error('Canvas 2D is unavailable');
 const context = canvasContext;
 
 const tank = new Tank(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight));
-tank.setTribe(0, true);
-tank.setTribe(1, true);
+tank.addTribe();
+tank.addTribe();
+tank.rivalry = new URLSearchParams(location.search).get('rivalry') === '1';
 const idle = new IdleArrivals(tank);
 
 const controls = element('controls');
-const tribeList = element('tribe-list');
-const predatorSetting = element('predator-setting');
-const pauseButton = element<HTMLButtonElement>('pause');
+const addTribe = element<HTMLButtonElement>('add-tribe');
 const addPredator = element<HTMLButtonElement>('add-predator');
-const removePredator = element<HTMLButtonElement>('remove-predator');
-const rivalry = element('rivalry');
-let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let running = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let scale = 1;
 let needsDraw = true;
 
-const tribeButtons = tribes.map(({ name, color, shape }, tribe) => {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.title = name;
-  button.setAttribute('aria-label', name);
-  button.style.setProperty('--fish-color', color);
-
-  const icon = document.createElement('span');
-  icon.className = `shape ${shape}`;
-  icon.setAttribute('aria-hidden', 'true');
-  button.append(icon);
-  button.addEventListener('click', () => {
-    tank.setTribe(tribe, !tank.enabled[tribe]);
-    updateInterface();
-  });
-  tribeList.append(button);
-  return button;
-});
-
-function updatePredatorCount() {
-  const count = tank.predators.length;
-  const value = String(count);
-  if (predatorSetting.textContent !== value) predatorSetting.textContent = value;
-  addPredator.disabled = count >= predatorLimit;
-  removePredator.disabled = count === 0;
+function updateAvailability() {
+  addTribe.disabled = tank.enabled.every(Boolean);
+  addPredator.disabled = tank.predators.length >= predatorLimit;
 }
 
-function updateTribes() {
-  tribeButtons.forEach((button, index) => {
-    const pressed = String(tank.enabled[index]);
-    if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
-  });
+function applyControl(add: () => void) {
+  idle.stop();
+  controls.classList.remove('idle-cue');
+  running = true;
+  add();
+  updateAvailability();
 }
 
-function updateInterface() {
-  updateTribes();
-  updatePredatorCount();
-  const pauseAction = paused ? 'Resume' : 'Pause';
-  pauseButton.dataset.paused = String(paused);
-  pauseButton.setAttribute('aria-label', pauseAction);
-  pauseButton.title = pauseAction;
-  rivalry.setAttribute('aria-checked', String(tank.rivalry));
-  needsDraw = true;
-}
-
-pauseButton.addEventListener('click', () => {
-  paused = !paused;
-  updateInterface();
-});
-element('reset').addEventListener('click', () => {
-  tank.reset();
-  updateInterface();
-});
-addPredator.addEventListener('click', () => {
-  tank.addPredator();
-  updateInterface();
-});
-removePredator.addEventListener('click', () => {
-  tank.removePredator();
-  updateInterface();
-});
-rivalry.addEventListener('click', () => {
-  tank.rivalry = !tank.rivalry;
-  updateInterface();
-});
-controls.addEventListener('click', event => {
-  if (event.target instanceof Element && event.target.closest('button')) {
-    idle.stop();
-    controls.classList.remove('idle-cue');
-  }
-});
+addTribe.addEventListener('click', () => applyControl(() => tank.addTribe()));
+addPredator.addEventListener('click', () => applyControl(() => tank.addPredator()));
 
 function resize() {
   const width = Math.max(1, canvas.clientWidth);
@@ -203,7 +144,7 @@ function draw() {
 }
 
 function animate(now: number) {
-  if (!paused) {
+  if (running) {
     remainder += Math.min((now - previous) / 1000, 0.075);
     while (remainder >= step) {
       tank.step(step);
@@ -211,19 +152,18 @@ function animate(now: number) {
     }
   }
   previous = now;
-  const idleEvent = idle.advance((now - startedAt) / 1000, !paused);
+  const idleEvent = idle.advance((now - startedAt) / 1000, running);
   if (idleEvent === 'cue') controls.classList.add('idle-cue');
-  if (idleEvent === 'arrival') updateInterface();
-  if (!paused || needsDraw) {
+  if (idleEvent === 'arrival') updateAvailability();
+  if (running || needsDraw) {
     draw();
     needsDraw = false;
   }
-  if (now - lastUpdate > 150 && !paused) {
-    updateTribes();
-    updatePredatorCount();
+  if (now - lastUpdate > 150 && running) {
+    updateAvailability();
     lastUpdate = now;
   }
   requestAnimationFrame(animate);
 }
-updateInterface();
+updateAvailability();
 requestAnimationFrame(animate);

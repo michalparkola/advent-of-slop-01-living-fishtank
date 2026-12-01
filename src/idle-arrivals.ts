@@ -37,9 +37,7 @@ export class IdleArrivals {
   }
 
   private addSchool() {
-    const tribe = this.tank.enabled.indexOf(false);
-    if (tribe === -1) return false;
-    this.tank.setTribe(tribe, true);
+    if (!this.tank.addTribe()) return false;
     this.nextKind = 'predator';
     return true;
   }

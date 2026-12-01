@@ -46,7 +46,7 @@ test('automatic arrivals respect both caps and fill the available slot', () => {
   tank.setTribe(2, false);
   assert.equal(idle.advance(36), 'arrival');
   assert.equal(tank.enabled[2], true);
-  tank.removePredator();
+  tank.predators.pop();
   assert.equal(idle.advance(48), 'arrival');
   assert.equal(tank.predators.length, predatorLimit);
 });

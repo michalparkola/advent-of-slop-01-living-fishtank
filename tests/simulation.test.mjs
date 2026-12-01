@@ -12,20 +12,13 @@ function position(fish, x, y) {
   Object.assign(fish, { x, y, vx: 0, vy: 0, entering: false });
 }
 
-test('tribes toggle independently and reset preserves the selected rules', () => {
-  const tank = tankWith([0, 1]);
-  assert.equal(tank.fish.length, 2 * schoolSize);
-  tank.setTribe(1, false);
-  tank.setTribe(2, true);
-  assert.deepEqual(tank.tribeCounts(), [schoolSize, 0, schoolSize, 0]);
-  tank.addPredator();
-  tank.rivalry = true;
-  tank.reset();
-  assert.equal(tank.predators.length, 1);
-  assert.equal(tank.rivalry, true);
-  assert.deepEqual(tank.tribeCounts(), [schoolSize, 0, schoolSize, 0]);
-  tank.removePredator();
-  assert.equal(tank.predators.length, 0);
+test('add tribe fills one free slot and respects the four-tribe cap', () => {
+  const tank = tankWith([0, 2]);
+  assert.equal(tank.addTribe(), true);
+  assert.deepEqual(tank.tribeCounts(), [schoolSize, schoolSize, schoolSize, 0]);
+  assert.equal(tank.addTribe(), true);
+  assert.equal(tank.addTribe(), false);
+  assert.equal(tank.fish.length, 4 * schoolSize);
 });
 
 test('isolated prey flee, then burst into pixels on contact', () => {
@@ -112,4 +105,22 @@ test('a school retreats below 33% and switches off when the last fish leaves', (
   assert.equal(tank.pixels.length, 0);
   tank.setTribe(0, true);
   assert.equal(tank.fish.length, schoolSize);
+});
+
+test('a surviving predator exits after 12 seconds in the tank', () => {
+  const tank = tankWith([]);
+  const predator = tank.addPredator();
+  for (let frame = 0; frame < 60 && predator.entering; frame++) tank.step(1 / 60);
+  assert.equal(predator.entering, false);
+  for (let frame = 0; frame < 719; frame++) tank.step(1 / 60);
+  assert.equal(predator.exitSide, undefined);
+  tank.step(1 / 60);
+  tank.step(1 / 60);
+  assert.ok(predator.exitSide);
+  assert.ok(tank.predators.includes(predator));
+  for (let frame = 0; frame < 300 && tank.predators.length; frame++) tank.step(1 / 60);
+  assert.equal(tank.predators.length, 0);
+  assert.ok(predator.x < -24 || predator.x > tank.width + 24);
+  assert.equal(tank.losses, 0);
+  assert.equal(tank.pixels.length, 0);
 });

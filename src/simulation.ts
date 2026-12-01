@@ -9,6 +9,7 @@ export const predatorColor = '#ff746e';
 export const schoolSize = 32;
 export const defenseSize = 9;
 export const predatorLimit = 5;
+const predatorStay = 12;
 
 type Body = { x: number; y: number; vx: number; vy: number; angle: number };
 type Swimmer = Body & { entering: boolean };
@@ -17,7 +18,9 @@ type Side = 'left' | 'right';
 export type Fish = Swimmer & {
   tribe: number; speed: number; cooldown: number; countering: boolean; scoutPhase?: number;
 };
-export type Predator = Swimmer & { health: number; cooldown: number; surrounded: boolean };
+export type Predator = Swimmer & {
+  health: number; cooldown: number; surrounded: boolean; timeRemaining: number; exitSide?: Side;
+};
 export type Pixel = Body & { life: number; size: number; color: string };
 
 type Point = Pick<Body, 'x' | 'y'>;
@@ -37,7 +40,6 @@ export class Tank {
   width: number;
   height: number;
   private readonly random: () => number;
-  private predatorsSelected = 0;
   private nextClash = 0;
   private readonly retreatSides = tribes.map<Side | undefined>(() => undefined);
 
@@ -71,30 +73,16 @@ export class Tank {
     else this.fish = this.fish.filter(fish => fish.tribe !== tribe);
   }
 
+  addTribe() {
+    const tribe = this.enabled.indexOf(false);
+    if (tribe === -1) return false;
+    this.setTribe(tribe, true);
+    return true;
+  }
+
   addPredator() {
     if (this.predators.length === predatorLimit) return;
-    this.predatorsSelected = this.predators.length + 1;
     return this.spawnPredator();
-  }
-
-  removePredator() {
-    if (this.predators.length === 0) return;
-    this.predators.pop();
-    this.predatorsSelected = this.predators.length;
-  }
-
-  reset() {
-    this.fish = [];
-    this.predators = [];
-    this.pixels = [];
-    this.elapsed = 0;
-    this.losses = 0;
-    this.nextClash = 0;
-    this.retreatSides.fill(undefined);
-    this.enabled.forEach((enabled, tribe) => {
-      if (enabled) this.spawnSchool(tribe);
-    });
-    for (let i = 0; i < this.predatorsSelected; i++) this.spawnPredator();
   }
 
   private spawnSchool(tribe: number) {
@@ -135,6 +123,7 @@ export class Tank {
       cooldown: 0,
       health: 2.8,
       surrounded: false,
+      timeRemaining: predatorStay,
     };
     this.predators.push(predator);
     return predator;
@@ -150,6 +139,14 @@ export class Tank {
 
   step(dt: number) {
     this.elapsed += dt;
+    for (const predator of this.predators) {
+      if (predator.entering || predator.exitSide) continue;
+      predator.timeRemaining -= dt;
+      if (predator.timeRemaining <= 0) {
+        predator.exitSide = this.nearestSide(predator.x);
+        predator.surrounded = false;
+      }
+    }
     const orbits = tribes.map((_, tribe) => this.orbit(tribe));
     const crowd = new Map<Fish, number>();
     const counterTargets = new Map<Fish, Predator>();
@@ -159,7 +156,8 @@ export class Tank {
       if (defeated.has(fish)) continue;
       const retreatSide = this.retreatSides[fish.tribe];
       if (retreatSide) {
-        this.retreat(fish, retreatSide, dt);
+        this.moveOffscreen(fish, retreatSide, fish.speed * 2.35, dt);
+        fish.countering = false;
         if (fish.x < -24 || fish.x > this.width + 24) departed.add(fish);
         continue;
       }
@@ -217,7 +215,7 @@ export class Tank {
       let threat: Predator | undefined;
       let threatDistance = 136 ** 2;
       for (const predator of this.predators) {
-        if (predator.entering) continue;
+        if (predator.entering || predator.exitSide) continue;
         const square = distanceSquared(fish, predator);
         if (square >= threatDistance) continue;
         threat = predator;
@@ -254,7 +252,13 @@ export class Tank {
     }
 
     const defeatedPredators = new Set<Predator>();
+    const departedPredators = new Set<Predator>();
     for (const predator of this.predators) {
+      if (predator.exitSide) {
+        this.moveOffscreen(predator, predator.exitSide, 145, dt);
+        if (predator.x < -32 || predator.x > this.width + 32) departedPredators.add(predator);
+        continue;
+      }
       if (predator.entering) {
         this.enter(predator, dt);
         continue;
@@ -305,7 +309,10 @@ export class Tank {
       this.fish = this.fish.filter(fish => !defeated.has(fish) && !departed.has(fish));
     }
     this.updateRetreats();
-    if (defeatedPredators.size) this.predators = this.predators.filter(predator => !defeatedPredators.has(predator));
+    if (defeatedPredators.size || departedPredators.size) {
+      this.predators = this.predators.filter(predator =>
+        !defeatedPredators.has(predator) && !departedPredators.has(predator));
+    }
     this.losses += defeated.size + defeatedPredators.size;
     for (const pixel of this.pixels) {
       pixel.x += pixel.vx * dt;
@@ -323,15 +330,17 @@ export class Tank {
     body.entering = body.vx > 0 ? body.x < inset : body.x > this.width - inset;
   }
 
-  private retreat(fish: Fish, side: Side, dt: number) {
-    const speed = fish.speed * 2.35;
+  private nearestSide(x: number): Side {
+    return x < this.width / 2 ? 'left' : 'right';
+  }
+
+  private moveOffscreen(body: Body, side: Side, speed: number, dt: number) {
     const targetVx = side === 'left' ? -speed : speed;
-    fish.vx += (targetVx - fish.vx) * Math.min(1, dt * 7);
-    fish.vy *= Math.max(0, 1 - dt * 4);
-    fish.x += fish.vx * dt;
-    fish.y = Math.max(3, Math.min(this.height - 3, fish.y + fish.vy * dt));
-    fish.angle = Math.atan2(fish.vy, fish.vx);
-    fish.countering = false;
+    body.vx += (targetVx - body.vx) * Math.min(1, dt * 7);
+    body.vy *= Math.max(0, 1 - dt * 4);
+    body.x += body.vx * dt;
+    body.y = Math.max(3, Math.min(this.height - 3, body.y + body.vy * dt));
+    body.angle = Math.atan2(body.vy, body.vx);
   }
 
   private updateRetreats() {
@@ -341,7 +350,7 @@ export class Tank {
         this.setTribe(tribe, false);
       } else if (!this.retreatSides[tribe]) {
         const totalX = this.fish.reduce((total, fish) => fish.tribe === tribe ? total + fish.x : total, 0);
-        this.retreatSides[tribe] = totalX / count < this.width / 2 ? 'left' : 'right';
+        this.retreatSides[tribe] = this.nearestSide(totalX / count);
       }
     });
   }
